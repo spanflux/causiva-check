@@ -1,0 +1,2 @@
+include NOTICE CHANGELOG.md
+recursive-include tests/fixtures *.txt

@@ -1,0 +1,9 @@
+Teen birth rate per 1,000 girls aged 15 to 19, 2020-2024 (made-up data for tests)
+
+County        Rate
+Ada           12.6
+Bellmont      21.4
+Corvin        17.9
+State         15.1
+
+The state health office "publishes these rates every year in March" and revises them once.

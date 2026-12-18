@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "causiva-check"
+version = "0.1.0"
+description = "Check every number, quote and citation in a document against its sources, in the Causiva language."
+readme = "README.md"
+license = "Apache-2.0"
+requires-python = ">=3.10"
+authors = [{ name = "Spanflux LLC" }]
+dependencies = ["pypdf>=4", "pdfminer.six>=20231228"]
+
+[project.optional-dependencies]
+ai = ["anthropic>=0.40"]
+mcp = ["mcp>=2.3,<3"]
+
+[project.scripts]
+causiva-check = "causiva_check.cli:main"
+causiva-check-mcp = "causiva_check.mcp_server:main"
+
+[tool.setuptools]
+packages = ["causiva_check"]
