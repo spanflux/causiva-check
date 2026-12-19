@@ -264,7 +264,7 @@ def fetch(url, cache, timeout=90):
         m = json.loads(meta.read_text())
         return body.read_bytes(), m.get("type", ""), m.get("retrieved", "")
     req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "*/*"})
-    ctx = ssl.create_default_context()
+    ctx = _ssl_context()
     with urllib.request.urlopen(req, timeout=timeout, context=ctx) as r:
         data = r.read(MAX_BYTES + 1)
         ctype = r.headers.get("Content-Type", "")
@@ -274,6 +274,19 @@ def fetch(url, cache, timeout=90):
     body.write_bytes(data)
     meta.write_text(json.dumps({"url": url, "type": ctype, "retrieved": when}))
     return data, ctype, when
+
+
+def _ssl_context():
+    """The system's certificates, or certifi's when the system has none (python.org Python on macOS ships
+    without them, and then every https source fails)."""
+    ctx = ssl.create_default_context()
+    if not ctx.get_ca_certs() and not ssl.get_default_verify_paths().cafile:
+        try:
+            import certifi
+            ctx = ssl.create_default_context(cafile=certifi.where())
+        except ImportError:
+            pass
+    return ctx
 
 
 def from_bytes(data, ctype, name="", cache=None, images=None):

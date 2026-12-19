@@ -159,3 +159,12 @@ def test_method_note_is_not_a_claim():
     out = _claim_sentences("3 Percentages are calculated using rounded figures as presented. 77 7 "
                            "Numbers may not sum due to rounding. DSIT spent a total of 14.2 billion in 2024-25.", {"refs": False})
     assert out == ["DSIT spent a total of 14.2 billion in 2024-25."], out
+
+
+def test_footnotes_with_an_average_household_are_not_averaged():
+    from causiva_check.extract import Claim, find_numbers, meaningful
+    from causiva_check.exact import arithmetic
+    text = ("7 Powell and Smalley, IBM, March 21, 2024, https://www.ibm.com/think. 8 Powell and Smalley. 9 This calculation "
+            "assumes 100 MW, operating year-round, and that the average U.S. household consumes 10,566 kWh per year.")
+    c = Claim("C1", "number", text, 5, "", meaningful(find_numbers(text)))
+    assert arithmetic(c) is None

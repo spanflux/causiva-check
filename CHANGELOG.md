@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.1, December 19, 2026
+
+- Opens https sources on Python installs that ship without certificates (python.org Python on macOS), using the
+  certifi bundle. In 0.1.0 every web source failed there.
+- When no source at all can be opened, claims are listed as not checked (the source couldn't be opened), not as
+  "No source found", and the command warns.
+- An average is checked only when the text states one ("an average of", "averaged"), so footnotes that mention
+  "the average household" are no longer read as a list of figures.
+
 ## 0.1.0, December 19, 2026
 
 The first public release, following the [Causiva language v0.1](https://github.com/spanflux/causiva-spec).

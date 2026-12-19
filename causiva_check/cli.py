@@ -40,6 +40,11 @@ def main(argv=None):
         print(text)
     n = Counter(c["result"] for c in rec["claims"])
     summary = ", ".join(f"{LABEL[k]} {n[k]}" for k in LABEL if n[k]) or "no results"
+    web = [s for s in rec["sources"] if s.get("kind") == "web"]
+    bad = [s for s in web if "could not be read" in s.get("note", "")]
+    if web and len(bad) == len(web):
+        print(f"Warning: none of the {len(web)} web sources could be opened. Check your internet connection or "
+              f"certificates; first error: {bad[0]['note'].split('could not be read: ')[-1][:160]}", file=sys.stderr)
     print(f"{len(rec['claims'])} checked ({summary}); {len(rec['not_checked'])} not checked"
           + (f"; AI cost ${cost:.2f}" if cost else ""), file=sys.stderr)
 

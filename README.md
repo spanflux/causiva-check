@@ -2,7 +2,7 @@
 
 Checks every number, quote and citation in a document against its sources, and labels each one in the [Causiva language](https://github.com/spanflux/causiva-spec) v0.1: **Matches**, **Doesn't match**, **No source found** or **Your input**, with the evidence&nbsp;behind&nbsp;it.
 
-**Version 0.1.0**, December 19, 2026: the first public release. To run the same check without installing anything, use [app.causiva.io](https://app.causiva.io) (the first check&nbsp;is&nbsp;free).
+**Version 0.1.1**, December 19, 2026. To run the same check without installing anything, use [app.causiva.io](https://app.causiva.io) (the first check&nbsp;is&nbsp;free).
 
 ## How it decides
 

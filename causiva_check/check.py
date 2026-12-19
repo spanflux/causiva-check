@@ -164,9 +164,12 @@ def run(document, source_specs, cache=".causiva-cache", ai=None, model=None, pag
             not_checked.append({**base, "reason": "source_unavailable" if unavailable else "undecided", "note": note})
     # A claim whose cited source couldn't be opened is not checked (spec section 5), never "no source found".
     if any(s.error for s in sources):
+        # When no source at all could be read, nothing was looked for, so no claim is "no source found".
+        none_read = all(s.error for s in sources)
         keep = []
         for cl in checked:
-            if cl.get("result") == "no_source_found" and cl.get("no_source_case") == "not_found" and cl.get("cited"):
+            if cl.get("result") == "no_source_found" and cl.get("no_source_case") == "not_found" and (
+                    cl.get("cited") or none_read):
                 not_checked.append({"id": cl["id"], "kind": cl["kind"], "text": cl["text"], "page": cl["page"],
                                     "reason": "source_unavailable", "note": cl.get("finding") or ""})
             else:

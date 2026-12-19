@@ -54,8 +54,10 @@ def arithmetic(claim):
                            f"The change from {a.raw} to {b.raw} is {abs(change):.1f}%, not {p.raw}.", calc)
 
     # "1,250 units in 2020, 980 in 2021, ... or an average of more than 800"
-    m = re.search(r"\baverag\w*\b", text, re.I)
-    if m:
+    # Only "an average of", "averaged" or "averaging" states the mean of the figures listed before it; "the average
+    # household" does not, and a footnote list (with links) is never a list of values.
+    m = re.search(r"\b(?:averag(?:ed|ing)\b|average\s+of\b)", text, re.I)
+    if m and "http" not in text:
         before = [n for n in nums if n.end <= m.start() and not n.percent]
         after = [n for n in nums if n.start >= m.end() and not n.percent]
         if len(before) >= 3 and after:

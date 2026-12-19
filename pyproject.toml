@@ -4,13 +4,13 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "causiva-check"
-version = "0.1.0"
+version = "0.1.1"
 description = "Check every number, quote and citation in a document against its sources, in the Causiva language."
 readme = "README.md"
 license = "Apache-2.0"
 requires-python = ">=3.10"
 authors = [{ name = "Spanflux LLC" }]
-dependencies = ["pypdf>=4", "pdfminer.six>=20231228"]
+dependencies = ["pypdf>=4", "pdfminer.six>=20231228", "certifi"]
 
 [project.optional-dependencies]
 ai = ["anthropic>=0.40"]
