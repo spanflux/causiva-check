@@ -30,7 +30,7 @@ The output is a check record (JSON) as defined in the spec. Copies of web source
 
 The document is usually the only thing you need to give. The checker collects the web links it cites, from the text and from a PDF's clickable links (at most 30, skipping email and share links), opens them as sources and marks each one in the record with the note "found in the document", or "found in the document; could not be read: ..." when the site can't be opened. Sources you give with `-s` come first; add them for sources that aren't online. `--no-find-sources` turns&nbsp;this&nbsp;off.
 
-Documents and sources stay on your computer. The checker requests only the URLs you give and the links the document cites. With AI on, only the passages a claim needs go to the model you choose, under your&nbsp;own&nbsp;account.
+Documents and sources stay on your computer. The checker requests only the URLs you give and the links the document cites. With AI on, the document's text (all of it when it fits, so the model can see the whole context) and the source passages for each claim go to the model you choose, under your&nbsp;own&nbsp;account.
 
 ## For AI agents: the MCP server
 
