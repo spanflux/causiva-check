@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "causiva-check"
-version = "0.1.1"
+version = "0.1.2"
 description = "Check every number, quote and citation in a document against its sources, in the Causiva language."
 readme = "README.md"
 license = "Apache-2.0"

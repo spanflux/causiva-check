@@ -6,8 +6,15 @@ import re
 from .extract import anchors, words
 from .numbers import find_numbers, fmt, is_year, key_numbers, pct_change
 
-UP = r"(?:rose|risen|increased|increase|grew|grown|growth|gain(?:ed)?|up|climbed|jumped)"
-DOWN = r"(?:fell|fallen|decreased|decrease|declined|decline|dropped|drop|down|lost)"
+UP = r"\b(?:rose|risen|increase[ds]?|increasing|grew|grown|growth|gain(?:s|ed)?|up|climbed|jumped)\b"
+DOWN = r"\b(?:fell|fallen|decrease[ds]?|decreasing|decline[ds]?|declining|dropped|drops?|down|lost)\b"
+
+# a percentage states the change when it follows a change word ("grew 18%", "increased by about 9%", "an increase of
+# 35%", "(22%)") or comes before one ("a 146.6% increase"); "households below 30% of median income" does not
+_SAID_BEFORE = re.compile(rf"(?:\bby|(?:{UP}|{DOWN})(?:\s+of)?|\()\s*(?:(?:an?|about|approximately|around|roughly|nearly|"
+                          r"almost|close to|over|more than|less than|under|at least|up to|some|just|~)\s*)*$", re.I)
+_SAID_AFTER = re.compile(r"[\s-]*(?:increase|decrease|growth|gain|rise|jump|decline|drop|fall|change|more|higher|less|"
+                         r"lower|fewer)\b", re.I)
 
 
 def _result(result, evidence, finding, calculation=""):
@@ -39,19 +46,28 @@ def arithmetic(claim):
             change = pct_change(a.value, b.value)
             if change is None:
                 return None
-            if re.search(DOWN, text, re.I) and not re.search(UP, text, re.I):
-                change = -change
+            if not (_SAID_BEFORE.search(text[:p.start]) or _SAID_AFTER.match(text[p.end:])):
+                return None  # the percentage describes something else
+            up, down = re.search(UP, text, re.I), re.search(DOWN, text, re.I)
+            if (up and not down and change < 0) or (down and not up and change > 0):
+                return None  # the words and the figures go opposite ways: not for a rule to settle
             calc = f"({fmt(b.value)} - {fmt(a.value)}) / {fmt(a.value)} = {change:+.1f}%"
-            # the change may be worked out from unrounded figures: allow the rounding of both inputs
-            lo = pct_change(a.value + a.step / 2, b.value - b.step / 2)
-            hi = pct_change(a.value - a.step / 2, b.value + b.step / 2)
-            lo, hi = sorted((abs(lo), abs(hi)))
-            ok = lo - p.step / 2 - 1e-9 <= abs(p.value) <= hi + p.step / 2 + 1e-9 or p.same_as(abs(change), True)
+            size, said = abs(change), abs(p.value)
+            before = text[max(0, p.start - 14):p.start].lower()
+            if re.search(r"(more than|over|at least)\s*$", before) and size >= said or \
+                    re.search(r"(less than|under|nearly|almost|up to)\s*$", before) and size <= said:
+                return None  # a bound that holds ("more than 20%" for 25%) is not an error
             ev = [{"source": "D", "where": f"page {claim.page}", "quote": text}]
-            if ok:
+            # Matches only when the figures as written give the percentage as written, to its last digit
+            tol = max(10 ** -p.decimals / 2, said * 0.05 if p.hedged else 0) + 1e-9
+            if abs(size - said) <= tol:
                 return _result("matches", ev, f"The {p.raw} change matches the figures it is worked out from.", calc)
+            # a near miss may come from inputs the writer rounded: neither a match nor an error, so left undecided
+            ends = [abs(pct_change(a.value + d * a.step / 2, b.value - d * b.step / 2)) for d in (1, -1)]
+            if min(ends) - tol <= said <= max(ends) + tol:
+                return None
             return _result("doesnt_match", ev,
-                           f"The change from {a.raw} to {b.raw} is {abs(change):.1f}%, not {p.raw}.", calc)
+                           f"The change from {a.raw} to {b.raw} is {size:.1f}%, not {p.raw}.", calc)
 
     # "1,250 units in 2020, 980 in 2021, ... or an average of more than 800"
     # Only "an average of", "averaged" or "averaging" states the mean of the figures listed before it; "the average

@@ -30,6 +30,57 @@ class Arithmetic(unittest.TestCase):
         self.assertEqual(r["result"], "doesnt_match")
         self.assertIn("50.0", r["calculation"])
 
+    def change(self, text):
+        r = arithmetic(Claim("C1", "number", text, 1))
+        return r and r["result"]
+
+    def test_change_near_miss_is_never_a_match(self):
+        # round inputs may be rounded, so a near miss is left undecided; it is never called a match
+        for text in ("Sales rose from 120 to 150, an increase of 35%.",
+                     "Sales rose from 120 to 150, an increase of 26%.",
+                     "Sales rose from 100 to 200, an increase of 90%.",
+                     "Revenue grew 30% from $1.2 million to $1.5 million."):
+            self.assertIsNone(self.change(text), text)
+
+    def test_change_exact_still_matches(self):
+        for text in ("Sales rose from 120 to 150, an increase of 25%.",
+                     "Sales rose from 100 to 200, an increase of 100%.",
+                     "Sales fell from 200 to 150, a decrease of 25%.",
+                     "Revenue grew 25% from $1.2 million to $1.5 million.",
+                     "Staff grew from 1,234 to 1,543, up 25%.",
+                     "This increases the budget by 25% from 120 to 150.",
+                     "The fee declines 25% from 200 to 150."):
+            self.assertEqual(self.change(text), "matches", text)
+
+    def test_change_far_off_doesnt_match(self):
+        for text in ("Sales rose from 120 to 150, an increase of 50%.",
+                     "Staff grew from 1,234 to 1,543, up 35%.",
+                     "Sales fell from 200 to 150, a decrease of 45%."):
+            self.assertEqual(self.change(text), "doesnt_match", text)
+
+    def test_change_in_the_wrong_direction_is_not_a_match(self):
+        self.assertIsNone(self.change("Sales rose from 150 to 120, an increase of 20%."))
+        self.assertIsNone(self.change("Sales fell from 120 to 150, a decrease of 25%."))
+
+    def test_change_bounds_that_hold_are_not_flagged(self):
+        self.assertIsNone(self.change("Staff grew by more than 20% from 1,234 to 1,543."))
+
+    def test_a_percentage_that_is_not_the_change_is_left_alone(self):
+        for text in ("Shops with less than 30% of their stock online grew from 410 in 2019 to 440 in 2023.",
+                     "Homes for the poorest 40% rose from 1,234 to 1,543."):
+            self.assertIsNone(self.change(text), text)
+
+    def test_ways_to_state_a_change(self):
+        for text in ("Orders increased by 111 (22%) from 505 to 616.",
+                     "Membership went from 1,234 to 3,021, a 144.8% increase.",
+                     "Visits increased by approximately 9% from 8,111 to 8,841.",
+                     "Sales went up from 120 to 150, 25% more than before."):
+            self.assertEqual(self.change(text), "matches", text)
+
+    def test_change_calculation_shows_the_true_sign(self):
+        r = arithmetic(Claim("C1", "number", "Sales fell from 200 to 150, a decrease of 25%.", 1))
+        self.assertIn("= -25.0%", r["calculation"])
+
     def test_change_right(self):
         c = Claim("C1", "number", "home value increased by 50% from $200,000 in 2015 to $300,000 in 2025", 1)
         self.assertEqual(arithmetic(c)["result"], "matches")
