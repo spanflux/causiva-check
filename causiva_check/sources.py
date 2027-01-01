@@ -34,6 +34,10 @@ class Source:
     images: str = ""          # "ocr" when images were read, "not read" when the PDF has images and OCR is missing
     found: bool = False       # found in the document's own links, not given by the user
     lines: list = field(default_factory=list, repr=False)   # [(page, line no, text)] built on demand
+    picture_pages: list = field(default_factory=list)         # pages that hold a picture big enough to be a table or chart
+    data: bytes = field(default=b"", repr=False)              # the report's own PDF, so the AI step can read one of its pages
+    readings: dict = field(default_factory=dict, repr=False)  # page -> what the AI read in its pictures
+    locks: dict = field(default_factory=dict, repr=False)     # page -> lock, so a page is read once
 
     ocr_from: dict = field(default_factory=dict, repr=False)  # page -> line number of the OCR marker
     blocks: list = field(default_factory=list, repr=False)    # the report's text boxes per page, in reading order
@@ -95,11 +99,24 @@ def image_pages(path):
     pages = set()
     for i, page in enumerate(PdfReader(str(path)).pages, 1):
         try:
-            if any(img.image.width * img.image.height >= MIN_IMAGE_PIXELS for img in page.images):
+            if _has_picture(page.get("/Resources")):
                 pages.add(i)
-        except Exception:
+        except Exception:  # noqa: BLE001 - a page that can't be looked through counts as one without pictures
             continue
     return pages
+
+
+def _has_picture(resources, depth=0):
+    """True if these PDF resources hold a large enough image, also inside a form. Needs no image package."""
+    resources = resources.get_object() if resources is not None else {}
+    objects = resources.get("/XObject")
+    for x in (objects.get_object().values() if objects is not None else ()):
+        x = x.get_object()
+        if x.get("/Subtype") == "/Image" and int(x.get("/Width", 0)) * int(x.get("/Height", 0)) >= MIN_IMAGE_PIXELS:
+            return True
+        if x.get("/Subtype") == "/Form" and depth < 5 and _has_picture(x.get("/Resources"), depth + 1):
+            return True
+    return False
 
 
 def ocr_available():
@@ -290,8 +307,8 @@ def _ssl_context():
 
 
 def from_bytes(data, ctype, name="", cache=None, images=None):
-    """(title, pages) for any supported content. images: a set that receives the PDF pages read by OCR,
-    or the string "not read" when the PDF has images and no OCR is installed."""
+    """(title, pages) for any supported content. images: a set that receives the PDF pages that hold pictures, and -1
+    too when no OCR is installed to read them."""
     head = data[:1024].lstrip()
     if head.startswith(b"%PDF") or "pdf" in ctype:
         import tempfile
@@ -302,8 +319,10 @@ def from_bytes(data, ctype, name="", cache=None, images=None):
             if images is not None:
                 if ocr_available():
                     images.update(add_image_text(f.name, pages, cache))
-                elif image_pages(f.name):
-                    images.add(-1)
+                else:
+                    images.update(image_pages(f.name))
+                    if images:
+                        images.add(-1)
             return "", pages
     text = data.decode("utf-8", errors="replace")
     if "json" in ctype or head[:1] in (b"[", b"{"):
@@ -368,8 +387,10 @@ def load(spec, sid, cache, kind=None, timeout=90):
         s.title, s.pages = from_bytes(data, ctype, spec, cache=Path(cache).parent if cache else None, images=read)
         if read:
             s.images = "not read" if -1 in read else "ocr"
+            s.picture_pages = sorted(p for p in read if p > 0)
         if sid == "D" and data[:1024].lstrip().startswith(b"%PDF"):
             s.blocks = report_blocks(data)
+            s.data = data
         if not "".join(s.pages).strip():
             s.error = "no readable text (it may be scanned or an image)"
         elif s.kind == "web" and len("".join(s.pages)) < 1500 and re.search(

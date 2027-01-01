@@ -1,8 +1,10 @@
 # Causiva Check
 
+<!-- mcp-name: io.github.spanflux/causiva-check -->
+
 Checks every number, quote and citation in a document against its sources, and labels each one in the [Causiva language](https://github.com/spanflux/causiva-spec) v0.1: **Matches**, **Doesn't match**, **No source found** or **Your input**, with the evidence&nbsp;behind&nbsp;it.
 
-**Version 0.1.2**, December 22, 2026. To run the same check without installing anything, use [app.causiva.io](https://app.causiva.io) (the first check&nbsp;is&nbsp;free).
+**Version 0.1.3**, January 1, 2027. To run the same check without installing anything, use [app.causiva.io](https://app.causiva.io) (the first check&nbsp;is&nbsp;free).
 
 ## How it decides
 
@@ -15,14 +17,26 @@ Claims neither layer can back with evidence are listed as **not checked**, with 
 
 ## Use
 
+With the exact rules only (no AI,&nbsp;no&nbsp;key):
+
 ```
 pip install causiva-check
+causiva-check report.pdf -o record.json
 causiva-check report.pdf -s https://example.org/source.pdf -s data.json -o record.json
-causiva-check report.pdf --pages 3-7 --ai anthropic
-causiva-check report.pdf --ai claude-cli
 ```
 
-`--ai anthropic` needs `pip install "causiva-check[ai]"` and `ANTHROPIC_API_KEY` set; `--ai claude-cli` uses Claude Code's command&nbsp;line&nbsp;instead.
+With AI as well (recommended, because the rules alone decide&nbsp;few&nbsp;claims):
+
+```
+pip install "causiva-check[ai]"
+ant auth login   # or set ANTHROPIC_API_KEY, ant CLI: https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart
+causiva-check report.pdf --ai anthropic -o record.json
+causiva-check report.pdf --ai anthropic --pages 3-7 -o pages-3-7.json
+```
+
+`--ai anthropic` is the option we recommend. It calls the Claude API under your own account and keeps the document's text cached between claims, so each claim after the first costs less. At the end it says what the check cost, worked out from list prices; your bill is the exact figure. `--ai claude-cli` uses Claude Code's command&nbsp;line&nbsp;instead.
+
+If the AI account stops answering part way (its spending limit is reached, it has no credit, or the sign-in is refused), the check says so and keeps every result it already has. The claims it didn't get to are listed as not checked with the reason, the record says so under `coverage.ai_stopped`, and the command ends with exit code 3. Run it again later with `--pages` for the&nbsp;pages&nbsp;it&nbsp;names.
 
 Needs Python 3.10 or later. When they are installed, poppler (`pdftotext`) is used to read PDFs and tesseract to read printed figures&nbsp;in&nbsp;images.
 
@@ -58,12 +72,13 @@ Tools:
 
 It also offers the four results as a&nbsp;resource,&nbsp;`causiva://spec/results`.
 
-The rules run inside the server with no AI and no key. To let the server use an AI model as well, set `CAUSIVA_AI=anthropic` (with `ANTHROPIC_API_KEY`) or `CAUSIVA_AI=claude-cli`. Copies of web sources are kept in `~/.cache/causiva-check` (`CAUSIVA_CACHE` to&nbsp;change&nbsp;it).
+The rules run inside the server with no AI and no key. To let the server use an AI model as well, install `"causiva-check[ai,mcp]"` and set `CAUSIVA_AI=anthropic` (signed in as above), or set `CAUSIVA_AI=claude-cli`. Copies of web sources are kept in `~/.cache/causiva-check` (`CAUSIVA_CACHE` to&nbsp;change&nbsp;it).
 
 ## Limits in v0.1
 
-- **Accuracy.** On our fixed set of 42 known cases from real reports, v0.1 with the AI layer gives the right result on 35 (83%), leaves 6 not checked and gets 1 wrong: a claim with a known error that it called Matches. It raised no false alarms on the 11 claims that are correct. With the rules alone (no AI) it decides 5 of the 42, all of&nbsp;them&nbsp;right.
-- **Images.** Charts, infographics and figures inside pictures are not read. Printed figures in images are read with OCR when tesseract is installed; figures it misreads are left not checked or can be wrong, so check those&nbsp;by&nbsp;hand.
+- **Accuracy.** On our fixed set of 42 known cases from real reports, 0.1.3 with `--ai anthropic` gave the right result on 36 (86%) in each of two runs on January 1, 2027, with no OCR installed. It left 4 or 5 not checked and got 1 or 2 wrong: one known error was called Your input in one run and Matches in the other, and a second was called No source found in one run. It raised no false alarms on the 11 claims that are correct. Before the changes in 0.1.3 the same test gave 27. The 35 we published for 0.1.0 was one run with `--ai claude-cli`, which we haven't scored again. With the rules alone (no AI) it decides 5 of the 42, all of&nbsp;them&nbsp;right.
+- **Images.** With `--ai anthropic`, a table, chart or graphic that is a picture in your report is read by the AI model, but only when a claim can't be settled without it; that page is then sent to the model. The evidence says "picture read by AI", so look at the page yourself before you act on it. Pictures in the other sources, and every picture when you use the rules alone or `--ai claude-cli`, are read only with OCR, when tesseract is installed; figures it misreads are left not checked or can be wrong, so check those&nbsp;by&nbsp;hand.
+- **Tables and labels.** The sentences and bullets of a report are checked, not its tables. Figures in table rows, chart labels and short labels ("High schools: 512 students") aren't read as claims, and they aren't listed as not&nbsp;checked&nbsp;either.
 - **Footnotes.** Footnote lines at the bottom of a page are sometimes taken as claims and then left&nbsp;not&nbsp;checked.
 - **Sources.** Sites that refuse automated requests can't be opened. Save those pages and give them&nbsp;with&nbsp;`-s`.
 - **Spreadsheets.** Excel files aren't read yet; CSV&nbsp;files&nbsp;are.
@@ -74,7 +89,7 @@ The rules run inside the server with no AI and no key. To let the server use an 
 python3 -m unittest discover -s tests
 ```
 
-The MCP tests run when the `[mcp]` extra&nbsp;is&nbsp;installed.
+The MCP tests run when the `[mcp]` extra is installed, and the AI tests when `[ai]` is. They call no AI model and&nbsp;cost&nbsp;nothing.
 
 Before every release, the checker runs against a fixed set of known cases, and it doesn't ship if accuracy drops or false alarms rise. The cases come from real reports, so the set itself&nbsp;isn't&nbsp;public.
 

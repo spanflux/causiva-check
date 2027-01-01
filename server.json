@@ -1,0 +1,53 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.spanflux/causiva-check",
+  "title": "Causiva Check",
+  "description": "Checks numbers, quotes and citations against their sources, with the evidence for each result.",
+  "websiteUrl": "https://causiva.io",
+  "repository": {
+    "url": "https://github.com/spanflux/causiva-check",
+    "source": "github"
+  },
+  "version": "0.1.3",
+  "packages": [
+    {
+      "registryType": "pypi",
+      "registryBaseUrl": "https://pypi.org",
+      "identifier": "causiva-check",
+      "version": "0.1.3",
+      "runtimeHint": "uvx",
+      "runtimeArguments": [
+        {
+          "type": "named",
+          "name": "--with",
+          "value": "causiva-check[ai,mcp]",
+          "description": "Also install what the MCP server and the optional AI step need"
+        }
+      ],
+      "packageArguments": [
+        {
+          "type": "positional",
+          "value": "mcp",
+          "description": "Start the MCP server"
+        }
+      ],
+      "transport": {
+        "type": "stdio"
+      },
+      "environmentVariables": [
+        {
+          "name": "CAUSIVA_AI",
+          "description": "Optional: also use an AI model for claims the exact rules can't decide. Off when not set.",
+          "choices": ["anthropic", "claude-cli"],
+          "isRequired": false
+        },
+        {
+          "name": "ANTHROPIC_API_KEY",
+          "description": "Only for CAUSIVA_AI=anthropic, when you aren't signed in with ant auth login.",
+          "isRequired": false,
+          "isSecret": true
+        }
+      ]
+    }
+  ]
+}

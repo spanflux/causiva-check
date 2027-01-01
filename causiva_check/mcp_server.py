@@ -8,9 +8,10 @@ Tools:
   verify_quote    is this quote word for word in the source?
   find_passages   the source passages most likely to settle a claim, for the agent's own model to judge
 
-The exact rules need no AI and no key. The AI layer is off unless CAUSIVA_AI is set to "anthropic" (with
-ANTHROPIC_API_KEY) or "claude-cli"; CAUSIVA_MODEL picks the model. Documents and sources stay on this computer:
-only the URLs given and the links the document cites are requested, and with the AI layer on, only a claim's passages go to the chosen model."""
+The exact rules need no AI and no key. The AI layer is off unless CAUSIVA_AI is set to "anthropic" (signed in with
+`ant auth login` or ANTHROPIC_API_KEY) or "claude-cli"; CAUSIVA_MODEL picks the model. Documents and sources stay on
+this computer: only the URLs given and the links the document cites are requested. With the AI layer on, the
+document's text (all of it when it fits) and the source passages for each claim go to the chosen model."""
 import os
 from pathlib import Path
 
@@ -78,7 +79,9 @@ def check_document(document: str, sources: list[str] | None = None, pages: str |
       cites are found and opened too (noted "found in the document"). The document itself is always a source
       too (its own tables and figures), as "D".
     pages: only these pages, e.g. "3-7,12". Large reports are slow: check the pages you need.
-    Returns a Causiva check record: claims with results and evidence, the claims not checked and why, and coverage."""
+    Returns a Causiva check record: claims with results and evidence, the claims not checked and why, and coverage.
+    coverage.ai_stopped, when present, says why the AI account stopped answering part way: tell the user, because
+    the claims after that got the exact rules only."""
     rec, _ = run(document, sources or [], cache=CACHE, ai=AI, model=MODEL, pages=_pages(pages))
     return rec
 

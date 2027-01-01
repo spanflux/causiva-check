@@ -47,6 +47,30 @@ def _prose(cell):
 
 _VERB = re.compile(r"\b(?:is|are|was|were|be|been|has|have|had|will|would|can|could|should|may|might|must|"
                    r"took|made|said|shows?|found|does|did|remains?|became|led|caused|reported)\b", re.I)
+# Verbs that state a figure ("grew 40%"). Past forms that also label a row ("Homes sold 1,240", "Units needed 88")
+# count only in a line that ends like a sentence.
+_STATES = re.compile(r"\s(?:is|are|was|were|has|have|had|will|would|can|could|should|may|might|must|did|does|"
+                     r"grew|grows?|rose|rises|fell|falls|increased|increases|decreased|decreases|declined|declines|"
+                     r"dropped|drops|doubled|tripled|quadrupled|halved|climbed|jumped|surged|slipped|reached|reaches|"
+                     r"totall?ed|averaged|averages|accounts? for|accounted for|represents|represented|exceeds?|exceeded|"
+                     r"remains?|remained|became|makes? up|made up|stands? at|stood at)\b")
+_ANY_VERB = re.compile(r"\s(?:needs?|costs?|sold|paid|pays?|uses?|built|won|hired|owns?|holds?|held|took|made|said|shows?|"
+                       r"found|led|lost|spent|spends?|earns?|saw|sees|includes?|provides?|covers?|employs?|expects?|"
+                       r"[a-z]{3,}ed)\b")
+_BULLET = re.compile(r"^\s*[•●◦▪‣∙·*\-–—]\s+")
+
+
+def _states_figure(cell):
+    """A line that says something about a figure ("Revenue grew 40% in 2025.", "• Costs fell 12%"), however short.
+    It is a claim, not a label: a chart or table label has the figure but no verb."""
+    c = re.sub(r"^\d{1,3}[.)]\s+", "", _BULLET.sub("", cell))    # a list number is not a figure
+    if not (c[:1].isupper() or c[:1].isdigit() or c[:1] in "£$€“\"(") or not meaningful(find_numbers(c)):
+        return False
+    if re.search(r"[.!][”\")]?$", c):
+        return bool(_STATES.search(c) or _ANY_VERB.search(c))
+    return bool(_STATES.search(c)) and not re.search(r"[?,;:\-–]$", c) and c.split()[-1].lower() not in STOP
+
+
 HEAD = "\x00"   # marks a heading's edges in a stream (not whitespace, so it survives the joins)
 
 
@@ -94,6 +118,7 @@ def prose_streams(page_text):
 
     rows = [_cells(ln) for ln in page_text.splitlines()]
     head_open = {}                                     # column -> row of the heading that ends there
+    aside = []                                         # short sentences that stand beside the running text
     # Where running text starts: the left edges of full lines. A short piece that starts elsewhere is a chart or
     # figure label floating beside the text, and must not be read into a sentence of the column next to it.
     anchors = {s for cells in rows for s, c in cells if len(c) >= 40}
@@ -124,36 +149,54 @@ def prose_streams(page_text):
                 return near[0] if near else ""
         return ""
 
+    def runs_on(i, col):
+        """True when the column's next line, before any gap, starts in lower case: this line isn't the sentence's end.
+        Lines of the column beside it can come between the two."""
+        for nxt in rows[i + 1:i + 4]:
+            here = [c for s, c in nxt if column(s) == col]
+            if here or not nxt:
+                return bool(here) and here[0][:1].islower()
+        return False
+
     for i, cells in enumerate(rows):
         if not cells:
             end_paragraphs()
             continue
         for start, cell in cells:
+            states = _states_figure(cell)
             if floating(start, cell):
+                if states:                             # its own claim, kept apart from the column beside it
+                    aside.extend([cell, "\n"])
                 continue
             col = column(start)
             cur = cols.setdefault(col, [])
             at_start = not cur or cur[-1] in ("\n", HEAD) or bool(re.search(r"[.!?:]$", cur[-1]))
             nxt = below(i, start)
+            if states and not at_start and _BULLET.match(cell):
+                cur.append("\n")                       # a new bullet never runs on from the one before it
+                at_start = True
             if head_open.get(col) == i - 1 and len(cell) < width * 0.5 and _heading(cell, width) \
-                    and not _VERB.search(cell) and cell.count("(") == cell.count(")"):
+                    and not _VERB.search(cell) and not states and cell.count("(") == cell.count(")"):
                 cur.insert(len(cur) - 1, cell)         # the second line of a heading that wrapped
                 head_open[col] = i
             elif at_start and _marked(cell, width):
                 cur.extend([HEAD, cell, HEAD])
                 head_open[col] = i
-            elif (at_start and len(cells) == 1 and _heading(cell, width) and not _VERB.search(cell)
+            elif (at_start and len(cells) == 1 and _heading(cell, width) and not _VERB.search(cell) and not states
                     and cell.count("(") == cell.count(")") and (not nxt or nxt[:1].isupper() or nxt[:1].isdigit())):
                 cur.extend([HEAD, cell, HEAD])         # a heading never runs into the sentence after it
             elif not at_start and len(cells) == 1:
                 cur.append(cell)                       # the rest of a sentence that wrapped onto this line
-            elif _prose(cell):
+            elif _prose(cell) or states:
                 cur.append(cell)
+                if (states and at_start and len(cells) == 1 and _heading(_BULLET.sub("", cell), width)
+                        and not runs_on(i, col)):
+                    cur.append("\n")                   # no closing punctuation, and the next line starts afresh
             else:
                 end_paragraphs()                       # a table row or chart label ends the paragraph
     streams = []
-    for col in sorted(cols):
-        text = " ".join(cols[col])
+    for parts in [cols[col] for col in sorted(cols)] + ([aside] if aside else []):
+        text = " ".join(parts)
         text = re.sub(r"-\s+([a-z][^\s]*)", _join_broken, text)   # words broken at a line end
         streams.append(re.sub(r"\s+", " ", text.replace("\n", " \n ")))
     return streams
@@ -162,16 +205,33 @@ def prose_streams(page_text):
 _LABELISH = re.compile(r"[£$€%]|\d[\d,.]*\s*(mn|bn|m|k|billion|million)?\b")
 
 
-def box_stream(boxes):
-    """One stream from a page's text boxes: prose boxes are paragraphs (a box that ends mid-sentence runs on into
-    the next), short boxes without figures are headings, and chart labels are left out."""
-    parts = []
+def _whole_boxes(boxes):
+    """The page's text boxes, cleaned, with a sentence that runs over two boxes put back together: "• … the ratio
+    rose from" + "30% to 41%.", "• … accounted for 72% of registered" + "office locations."."""
+    out = []
     for raw in boxes:
         b = re.sub(r"-\n([a-z])", r"\1", raw)              # a word broken at a line end
         b = " ".join(b.split())
         if not b or b.startswith(OCR_MARK):
             continue
-        if _prose(b) and (re.search(r"[.!?:;,)\"”]$", b) or _VERB.search(b) or len(b) > 120):   # a figure label has no verb
+        last = out[-1] if out else ""
+        if (_prose(last) and not re.search(r"[.!?:;)\"”]$", last) and re.search(r"[.!][”\")]?$", b)
+                and (b[:1].islower() and (_BULLET.match(last) or last.split()[-1].lower() in STOP)
+                     or re.match(r"[£$€]?\d", b) and not re.match(r"\d{1,3}\s+[A-Z]", b)     # "28 The …" is a footnote
+                     and last.split()[-1].lower() in STOP)):
+            out[-1] = last + " " + b
+        else:
+            out.append(b)
+    return out
+
+
+def box_stream(boxes):
+    """One stream from a page's text boxes: prose boxes are paragraphs (a box that ends mid-sentence runs on into
+    the next), short boxes that state a figure are sentences, short boxes without figures are headings, and chart
+    labels are left out."""
+    parts = []
+    for b in _whole_boxes(boxes):
+        if _states_figure(b) or _prose(b) and (re.search(r"[.!?:;,)\"”]$", b) or _VERB.search(b) or len(b) > 120):
             if parts and parts[-1] not in ("\n", HEAD) and (parts[-1].endswith(",") or
                                                             (b[:1].islower() and not re.search(r"[.!?:;)\"”]$", parts[-1]))):
                 parts[-1] = parts[-1] + " " + b
@@ -223,7 +283,7 @@ def blocks(stream):
 
 def split_sentences(block):
     parts = re.split(r"(?<=[.!?])\s+(?=[A-Z“\"(•])|\s\n\s|•", block)
-    return [p.strip() for p in parts if p and len(p.strip()) > 12]
+    return [p.strip() for p in parts if p and (len(p.strip()) > 12 or _states_figure(p.strip()))]
 
 
 def sentences(stream):

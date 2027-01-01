@@ -8,7 +8,7 @@ import unicodedata
 def norm(s):
     s = unicodedata.normalize("NFKC", s or "")
     s = s.replace("­", "").replace("‑", "-")
-    s = re.sub(r"-\s*\n\s*", "", s)
+    s = re.sub(r"-\s*\n\s*(?=[^\W\d_])", "", s)      # a word split over two lines; never a label or year before a number
     s = s.replace("’", "'").replace("‘", "'").replace("“", '"').replace("”", '"')
     s = re.sub(r"[‐-―−]", "-", s)
     return re.sub(r"\s+", " ", s).strip().lower()

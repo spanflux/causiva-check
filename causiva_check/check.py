@@ -46,8 +46,9 @@ def cites_unreadable(claim, sources):
     return None
 
 
-def check_claim(claim, doc, sources, ai=None, model=None):
-    """One claim -> (result dict or None, cost, note). sources excludes the document; it is added as "D"."""
+def check_claim(claim, doc, sources, ai=None, model=None, stopped=None):
+    """One claim -> (result dict or None, cost, note). sources excludes the document; it is added as "D".
+    stopped: a list; the reason is added to it when the AI account won't answer any further claim either."""
     cost, note = 0.0, ""
     if claim.kind == "number":
         r = arithmetic(claim)
@@ -64,11 +65,15 @@ def check_claim(claim, doc, sources, ai=None, model=None):
             if r and (not s.found or r.get("result") == "matches" or _named(s, claim.cited or "")):
                 return r, cost, note
     if ai:
-        from .judge import DEFAULT_MODEL, JudgeError, judge
+        from .judge import DEFAULT_MODEL, AIStopped, JudgeError, judge
         try:
             r, cost, note = judge(claim, doc, [doc] + outside, backend=ai, model=model or DEFAULT_MODEL)
+        except AIStopped as e:
+            if stopped is not None:
+                stopped.append(str(e))
+            return None, e.cost, str(e)
         except JudgeError as e:
-            return None, cost, f"AI step failed: {e}"
+            return None, e.cost, f"AI step failed: {e}"
         return r, cost, note
     return None, cost, "no rule could decide; the AI step is off"
 
@@ -129,6 +134,12 @@ def run(document, source_specs, cache=".causiva-cache", ai=None, model=None, pag
     # count here: one dead link shouldn't mark every claim; a claim citing it is handled above and below.
     given = [s for s in sources if not s.found]
     unavailable = all(s.error for s in given) if given else False
+    stopped = []    # why the AI account stopped answering, if it did: the claims after that get the exact rules only
+
+    def check_one(c):
+        off = bool(ai and stopped)
+        r, cost, note = check_claim(c, doc, sources, ai=None if off else ai, model=model, stopped=stopped)
+        return r, cost, (stopped[0] if r is None and (off or note in stopped) else note)
     if progress:
         progress(0, len(claims))
     if workers > 1 and len(claims) > 1:
@@ -136,7 +147,7 @@ def run(document, source_specs, cache=".causiva-cache", ai=None, model=None, pag
         done = [0]
 
         def one(c):
-            out = check_claim(c, doc, sources, ai=ai, model=model)
+            out = check_one(c)
             done[0] += 1
             if progress:
                 progress(done[0], len(claims), out[0])
@@ -145,14 +156,14 @@ def run(document, source_specs, cache=".causiva-cache", ai=None, model=None, pag
         # so the parallel calls after it read the cache instead of each writing it.
         from . import judge as _judge
         first, calls0 = [], _judge.USAGE["calls"]
-        while ai and len(first) < len(claims) and _judge.USAGE["calls"] == calls0:
+        while ai and not stopped and len(first) < len(claims) and _judge.USAGE["calls"] == calls0:
             first.append(one(claims[len(first)]))
         with ThreadPoolExecutor(max_workers=workers) as ex:
             results = first + list(ex.map(one, claims[len(first):]))
     else:
         results = []
         for i, c in enumerate(claims, 1):
-            results.append(check_claim(c, doc, sources, ai=ai, model=model))
+            results.append(check_one(c))
             if progress:
                 progress(i, len(claims), results[-1][0])
     for c, (r, cost, note) in zip(claims, results):
@@ -183,7 +194,11 @@ def run(document, source_specs, cache=".causiva-cache", ai=None, model=None, pag
         "claims": checked,
         "not_checked": not_checked,
         "coverage": {"pages": _pages_str(pages, len(doc.pages)), "kinds": ["number", "quote", "citation"], "found_by": "rule",
-                     **({"images": doc.images} if doc.images else {})},
+                     **({"images": doc.images} if doc.images else {}),
+                     # what the AI read in the report's pictures: the saved copy its quotes are checked against
+                     **({"pictures_read": {str(p): t for p, t in sorted(doc.readings.items()) if t}}
+                        if any(doc.readings.values()) else {}),
+                     **({"ai_stopped": stopped[0]} if stopped else {})},
         "checker": {"name": "causiva-check", "version": __version__, **({"models": [model or "claude-sonnet-5-5"]} if ai else {})},
         "created": datetime.now(timezone.utc).replace(microsecond=0).isoformat(),
     }

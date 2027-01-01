@@ -21,8 +21,8 @@ def _data(res):
     return json.loads(res.content[0].text)
 
 
-async def _session_run(fn):
-    params = StdioServerParameters(command=sys.executable, args=["-m", "causiva_check.mcp_server"],
+async def _session_run(fn, args=("-m", "causiva_check.mcp_server")):
+    params = StdioServerParameters(command=sys.executable, args=list(args),
                                    env={"CAUSIVA_CACHE": str(FIX.parent / ".cache-test")})
     async with stdio_client(params) as (r, w):
         async with ClientSession(r, w) as s:
@@ -39,6 +39,11 @@ class MCP(unittest.TestCase):
         tools = asyncio.run(_session_run(lambda s: s.list_tools()))
         names = {t.name for t in tools.tools}
         self.assertEqual(names, {"check_document", "check_claim", "verify_quote", "find_passages"})
+
+    def test_the_main_command_starts_it_too(self):
+        # MCP clients that install from the registry run the package's own command: causiva-check mcp
+        tools = asyncio.run(_session_run(lambda s: s.list_tools(), ("-m", "causiva_check.cli", "mcp")))
+        self.assertEqual(len(tools.tools), 4)
 
     def test_claim_wrong_row(self):
         d = _data(self.call("check_claim", claim="The teen birth rate in Ada County is 21.4 per 1,000 girls",
