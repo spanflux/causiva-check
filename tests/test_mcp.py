@@ -2,6 +2,7 @@
 import asyncio
 import json
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -46,20 +47,28 @@ class MCP(unittest.TestCase):
         self.assertEqual(len(tools.tools), 4)
 
     def test_claim_wrong_row(self):
-        d = _data(self.call("check_claim", claim="The teen birth rate in Ada County is 21.4 per 1,000 girls",
+        d = _data(self.call("check_claim", claim="The school lunch rate in Ada County is 21.4 per 1,000 pupils",
                             sources=[str(FIX / "rates.txt")]))
-        self.assertEqual(d["result"], "doesnt_match")
-        self.assertEqual(d["method"], "exact")
+        self.assertEqual(d["result"], "not_checked")                # which row a claim means is for a reader
+        self.assertIn("The source's row for Ada", d["note"])
+        with tempfile.TemporaryDirectory() as tmp:
+            f = Path(tmp) / "lunches.txt"
+            f.write_text("The school lunch rate in Ada County is 12.6 per 1,000 pupils.\n", encoding="utf-8")
+            d = _data(self.call("check_claim", claim="The school lunch rate in Ada County is 21.4 per 1,000 pupils", sources=[str(f)]))
+        self.assertEqual(d["result"], "not_checked")                # nor is a wrong figure for a rule alone
+        self.assertIn("The source gives 12.6", d["note"])
 
     def test_claim_matches(self):
-        d = _data(self.call("check_claim", claim="The teen birth rate in Ada County is 12.6 per 1,000 girls",
-                            sources=[str(FIX / "rates.txt")]))
+        with tempfile.TemporaryDirectory() as tmp:
+            f = Path(tmp) / "lunches.txt"
+            f.write_text("Ada has 18 schools. The school lunch rate in Ada County is 12.6 per 1,000 pupils.\n", encoding="utf-8")
+            d = _data(self.call("check_claim", claim="The school lunch rate in Ada County is 12.6 per 1,000 pupils", sources=[str(f)]))
         self.assertEqual(d["result"], "matches")
 
     def test_name_at_sentence_start(self):
-        d = _data(self.call("check_claim", claim="Bellmont County's teen birth rate is 17.9 per 1,000 girls",
+        d = _data(self.call("check_claim", claim="Bellmont County's school lunch rate is 17.9 per 1,000 pupils",
                             sources=[str(FIX / "rates.txt")]))
-        self.assertEqual(d["result"], "doesnt_match")
+        self.assertIn("The source's row for Bellmont", d["note"])
 
     def test_verify_quote(self):
         d = _data(self.call("verify_quote", quote="publishes these rates every year in March", source=str(FIX / "rates.txt")))
@@ -67,11 +76,32 @@ class MCP(unittest.TestCase):
         d = _data(self.call("verify_quote", quote="publishes these rates every month", source=str(FIX / "rates.txt")))
         self.assertFalse(d["found"])
 
+    def test_verify_quote_gives_the_sources_own_words(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "kitchens.txt"
+            source.write_text("The kitchens12 of Ashby served\n412,030 meals.\n\nTown   Cooks   Meals\nMarlowe   30   9,310\n")
+            for quote, exact, text in (("The kitchens of Ashby served 412,030 meals", False, "The kitchens12 of Ashby served 412,030 meals"),
+                                       ("of Ashby served 412,030 meals.", True, "of Ashby served 412,030 meals"),
+                                       ("Marlowe 9,310", False, "Marlowe 30 9,310")):
+                d = _data(self.call("verify_quote", quote=quote, source=str(source)))
+                self.assertEqual(d, {"found": True, "page": 1, "exact": exact, "text": text})
+            d = _data(self.call("verify_quote", quote="of Ashby served 412 meals", source=str(source)))
+            self.assertFalse(d["found"])
+
+    def test_verify_quote_says_exact_only_when_nothing_else_differs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "kitchens.txt"
+            source.write_text("Meals: -12% in Ashby.\nThe council quickly closed 30 kitchens.\nIt served <412 meals.\nCooks ... 9\n")
+            for quote, exact, text in (("-12% in Ashby", True, "-12% in Ashby"), ("served 412 meals", False, "served <412 meals"),
+                                       ("The council ... closed 30 kitchens", False, "The council ... closed 30 kitchens"),
+                                       ("Cooks ... 9", True, "Cooks ... 9"), ("the COUNCIL | quickly", True, "The council quickly")):
+                d = _data(self.call("verify_quote", quote=quote, source=str(source)))
+                self.assertEqual(d, {"found": True, "page": 1, "exact": exact, "text": text})
+
     def test_document(self):
         d = _data(self.call("check_document", document=str(FIX / "report.txt"), sources=[str(FIX / "rates.txt")]))
         self.assertEqual(d["causiva"], "0.1")
-        results = sorted(c["result"] for c in d["claims"])
-        self.assertIn("doesnt_match", results)          # 60% vs 50%, and Ada's 21.4
+        self.assertEqual([(c["result"], c["calculation"][-6:]) for c in d["claims"]], [("doesnt_match", "+50.0%")])        # not 60%
         self.assertIn("coverage", d)
 
     def test_passages(self):

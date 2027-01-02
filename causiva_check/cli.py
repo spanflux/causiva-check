@@ -1,24 +1,30 @@
 """causiva-check DOCUMENT [--source FILE_OR_URL ...] [--no-find-sources] [--ai anthropic|claude-cli] [-o record.json]
 causiva-check mcp        start the MCP server (the same as causiva-check-mcp)
 
-Exit codes: 0, the check is complete; 3, the AI account stopped answering part way and some claims were left."""
+Exit codes: 0, the check is complete; 1, the document couldn't be read; 2, an option can't be used, such as a place for
+the record that can't be written; 3, the AI account stopped answering part way and some claims were left."""
 import argparse
 import json
+import os
 import sys
 from collections import Counter
+from pathlib import Path
 
 from . import judge
 from .check import _pages_str, run
+from .sources import Unreadable
 
 LABEL = {"matches": "Matches", "doesnt_match": "Doesn't match", "no_source_found": "No source found",
          "your_input": "Your input"}
 
 
 def _pages(s):
+    """"3,5-7" as a set of page numbers; "7-5" is read as "5-7"."""
     out = set()
-    for part in s.split(","):
-        a, _, b = part.partition("-")
-        out.update(range(int(a), int(b or a) + 1))
+    for part in str(s).split(","):
+        a, _, b = part.strip().partition("-")
+        first, last = sorted((int(a), int(b or a)))
+        out.update(range(first, last + 1))
     return out
 
 
@@ -41,6 +47,29 @@ def _stopped(rec, why):
     return (f"\nThe AI step stopped. {why}\n"
             f"{n} claim{'s were' if n != 1 else ' was'} left not checked; everything found before that is kept. "
             f"When the account works again, check what is left with --pages {pages} and a new -o file.")
+
+
+def _make_place(out):
+    """Makes the folder of the record and tries to write there; a file that was there keeps what it holds."""
+    out.parent.mkdir(parents=True, exist_ok=True)
+    new = not out.exists()
+    out.open("a").close()
+    if new:
+        out.unlink()
+
+
+def _save(out, data):
+    """Writes the record beside its place first, so a file that was there is only replaced by a whole record."""
+    out = out.resolve()
+    if out.exists() and not out.is_file():          # such as /dev/stdout
+        out.write_bytes(data)
+        return
+    part = out.with_name(out.name + ".part")
+    try:
+        part.write_bytes(data)
+        os.replace(part, out)
+    finally:
+        part.unlink(missing_ok=True)
 
 
 def _serve():
@@ -69,14 +98,26 @@ def main(argv=None):
     ap.add_argument("--cache", default=".causiva-cache", help="where copies of web sources are kept")
     ap.add_argument("-o", "--out", help="write the check record here (JSON); default: print it")
     a = ap.parse_args(argv)
-    rec, cost = run(a.document, a.source, cache=a.cache, ai=a.ai, model=a.model, pages=a.pages,
-                    find_sources=not a.no_find_sources)
-    text = json.dumps(rec, indent=2, ensure_ascii=False)
-    if a.out:
-        with open(a.out, "w", encoding="utf-8") as f:
-            f.write(text + "\n")
-    else:
-        print(text)
+    if a.out:                           # said now, not when the check is done and its record has no place to go
+        try:
+            _make_place(Path(a.out))
+        except OSError as e:
+            ap.error(f"{a.out} can't be written: {e.strerror}")
+    try:
+        rec, cost = run(a.document, a.source, cache=a.cache, ai=a.ai, model=a.model, pages=a.pages,
+                        find_sources=not a.no_find_sources)
+    except Unreadable as e:
+        print(e, file=sys.stderr)
+        return 1
+    data = (json.dumps(rec, indent=2, ensure_ascii=False) + "\n").encode("utf-8", errors="replace")    # half a letter as "?"
+    try:
+        if a.out:
+            _save(Path(a.out), data)
+    except OSError as e:
+        print(f"{a.out} can't be written: {e.strerror}. The record is printed instead.", file=sys.stderr)
+        a.out = None
+    if not a.out:
+        print(data.decode("utf-8"), end="")
     n = Counter(c["result"] for c in rec["claims"])
     summary = ", ".join(f"{LABEL[k]} {n[k]}" for k in LABEL if n[k]) or "no results"
     web = [s for s in rec["sources"] if s.get("kind") == "web"]
@@ -84,6 +125,12 @@ def main(argv=None):
     if web and len(bad) == len(web):
         print(f"Warning: none of the {len(web)} web sources could be opened. Check your internet connection or "
               f"certificates; first error: {bad[0]['note'].split('could not be read: ')[-1][:160]}", file=sys.stderr)
+    scanned = rec["coverage"].get("sentences_not_read")
+    if scanned:
+        one = len(scanned) == 1
+        print(f"Warning: page{'' if one else 's'} {_pages_str(scanned, 0)} {'has' if one else 'have'} hardly any text outside "
+              f"{'its' if one else 'their'} pictures (a scan, for example), and sentences in a picture are not read as claims.",
+              file=sys.stderr)
     print(f"{len(rec['claims'])} checked ({summary}); {len(rec['not_checked'])} not checked"
           + _cost(cost, a.model or judge.DEFAULT_MODEL), file=sys.stderr)
     why = rec["coverage"].get("ai_stopped")

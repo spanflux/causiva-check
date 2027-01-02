@@ -13,6 +13,7 @@ The exact rules need no AI and no key. The AI layer is off unless CAUSIVA_AI is 
 this computer: only the URLs given and the links the document cites are requested. With the AI layer on, the
 document's text (all of it when it fits) and the source passages for each claim go to the chosen model."""
 import os
+import re
 from pathlib import Path
 
 from mcp.server.mcpserver import MCPServer
@@ -21,10 +22,12 @@ from mcp.types import ToolAnnotations
 from . import __version__
 from .check import check_claim as _check_claim
 from .check import run
+from .cli import _pages
 from .extract import Claim
+from .judge import UNREAD
 from .judge import passages as _passages
 from .sources import Source, load
-from .textmatch import find
+from .textmatch import find, in_one_line, norm, plain
 
 CACHE = Path(os.environ.get("CAUSIVA_CACHE") or Path.home() / ".cache" / "causiva-check")
 AI = os.environ.get("CAUSIVA_AI") or None
@@ -60,14 +63,9 @@ def _sources(specs):
     return [load(s, f"S{i}", CACHE / "web") for i, s in enumerate(specs or [], 1)]
 
 
-def _pages(s):
-    if not s:
-        return None
-    out = set()
-    for part in str(s).split(","):
-        a, _, b = part.strip().partition("-")
-        out.update(range(int(a), int(b or a) + 1))
-    return out
+def _bare(text):
+    """The text's letters, figures and signs such as % and <, without what "exact" allows for."""
+    return "".join(re.findall(r"[^\W_]|[%€$£¥<>≤≥~±+=]", norm(text)))
 
 
 @server.tool(title="Check a document", annotations=READ_ONLY)
@@ -81,8 +79,9 @@ def check_document(document: str, sources: list[str] | None = None, pages: str |
     pages: only these pages, e.g. "3-7,12". Large reports are slow: check the pages you need.
     Returns a Causiva check record: claims with results and evidence, the claims not checked and why, and coverage.
     coverage.ai_stopped, when present, says why the AI account stopped answering part way: tell the user, because
-    the claims after that got the exact rules only."""
-    rec, _ = run(document, sources or [], cache=CACHE, ai=AI, model=MODEL, pages=_pages(pages))
+    the claims after that got the exact rules only. coverage.sentences_not_read, when present, lists the pages with a
+    picture and hardly any text outside it, such as scans: tell the user, because sentences in a picture are never checked."""
+    rec, _ = run(document, sources or [], cache=CACHE, ai=AI, model=MODEL, pages=_pages(pages) if pages else None)
     return rec
 
 
@@ -105,7 +104,7 @@ def check_claim(claim: str, sources: list[str], context: str | None = None, cite
     unread = [s.record() for s in srcs if s.error]
     if r:
         return {"claim": text, **r, **({"unreadable_sources": unread} if unread else {})}
-    reason = "source_unavailable" if srcs and len(unread) == len(srcs) else "undecided"
+    reason = "source_unavailable" if srcs and len(unread) == len(srcs) or note.startswith(UNREAD) else "undecided"
     return {"claim": text, "result": "not_checked", "reason": reason, "note": note,
             **({"unreadable_sources": unread} if unread else {})}
 
@@ -113,16 +112,19 @@ def check_claim(claim: str, sources: list[str], context: str | None = None, cite
 @server.tool(title="Verify a quote", annotations=READ_ONLY)
 def verify_quote(quote: str, source: str) -> dict:
     """Check that a quote appears word for word in a source (line breaks, hyphenation and curly quotes are allowed
-    for; "..." marks an omission). Use it on any quote you are about to give as evidence.
+    for; "..." marks words left out of one sentence or one table row). Use it on any quote you are about to give as evidence.
 
-    Returns found (true or false), the page, and the matching text from the source."""
+    Returns found (true or false), the page, the matching text from the source (with " ... " where the quote leaves words
+    out), and exact: true when nothing is left out and that text differs from the quote in nothing but capitals, white
+    space, line breaks, hyphens and punctuation."""
     s = load(source, "S1", CACHE / "web")
     if s.error:
         return {"found": False, "error": s.error}
-    for p, text in enumerate(s.pages, 1):
-        hit = find(quote, text, 0.97)
-        if hit:
-            return {"found": True, "page": p, "exact": hit[2] == 1.0}
+    hit = s.quote_at(quote)
+    if hit:
+        page, text = hit
+        left_out = " ... " in text and text not in in_one_line(plain(s.pages[page - 1]))       # not dots of the source's own
+        return {"found": True, "page": page, "exact": not left_out and _bare(quote) == _bare(text), "text": text}
     near = None
     for p, text in enumerate(s.pages, 1):
         hit = find(quote, text, 0.8)

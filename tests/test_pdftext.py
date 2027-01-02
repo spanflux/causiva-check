@@ -65,15 +65,15 @@ class PdfText(unittest.TestCase):
         vacancy = [c for c in self.claims if "vacancy" in c.text][0]
         self.assertIsNone(cites_unreadable(vacancy, sources))
 
-    def test_csv_rows_decide_by_rule(self):
+    def test_csv_rows_are_read_as_rows(self):
         from causiva_check.sources import from_bytes
         _, pages = from_bytes(CSV.encode(), "text/csv", "acs-riverside.csv")
         self.assertIn("Rental vacancy rate  2025  3.4%", pages[0])
         src = Source(id="S1", kind="file", pages=pages)
         result = {c.text[:12]: (lookup(c, src) or {}).get("result") for c in self.claims}
-        self.assertEqual(result["The county's"], "matches")          # 9,800
-        self.assertEqual(result["At current h"], "doesnt_match")     # 1,240 against 1,420 on the need row
-        self.assertEqual(result["Rental vacan"], "doesnt_match")     # 2.1% against 3.4%
+        self.assertIsNone(result["The county's"])                    # 9,800 is there, but which row a claim means is for a reader
+        self.assertIsNone(result["At current h"])                    # 1,240 against 1,420: another wording is for a reader
+        self.assertIsNone(result["Rental vacan"])                    # 2.1% against 3.4%
         self.assertIsNone(result["Owner-occupi"])                    # 71% is a share the source doesn't state
 
     def test_no_wrong_row_for_figures_of_different_rows(self):
@@ -84,37 +84,37 @@ class PdfText(unittest.TestCase):
         self.assertNotEqual((lookup(pop, src) or {}).get("result"), "doesnt_match")
 
 
-TWO_COLUMNS = """1.3.4 Compliance Model Design and Maturity (Cont.)                                    This presents a risk of both under-
-                                                                                       and over-payment in 2024.
-      In relation to the defect issues, evidence shows that 1,165 participants were affected.
+TWO_COLUMNS = """2.5.1 Kitchen Plans and Opening Hours (Cont.)                                         This led to halls that were both under-
+                                                                                       and over-booked in 2024.
+      When the ovens broke down, the cooks found that 1,386 guests had to wait.
 
-11.2 Governance and Oversight Failures Permitted
-     Risk to Accumulate (Cont.)
-     The design flaws let 88 cases through each month.
+14.3 Rules for Halls and Cellars Left Without
+     Any Cook in Charge (Cont.)
+     The broken locks let 88 guests in for free each month.
 
-Table 24: 9.1 Fragmented and Reactive Assurance Environment - Contributing Factors                       152
+Table 17: 6.2 Crowded and Badly Lit Halls of the Town - Causes and Cures                                 152
 """
 
 
 class NumberedHeadings(unittest.TestCase):
     def test_numbered_headings_and_captions_are_not_claims(self):
         texts = [c.text for c in extract(doc(TWO_COLUMNS))]
-        self.assertIn("In relation to the defect issues, evidence shows that 1,165 participants were affected.", texts)
-        self.assertIn("The design flaws let 88 cases through each month.", texts)
+        self.assertIn("When the ovens broke down, the cooks found that 1,386 guests had to wait.", texts)
+        self.assertIn("The broken locks let 88 guests in for free each month.", texts)
         self.assertFalse([t for t in texts if t[:1].isdigit() or t.startswith("Table") or "Cont." in t], texts)
 
 
-REFS_PAGE = """The Commission should not wait until 2031 to propose amendments, as Acemoglu (2021) argues.
+REFS_PAGE = """The council should not wait until 2031 to open more halls, as Marlowe (2021) argues.
 
 References
-Abiri, G. (2025) 'Mutually assured deregulation', mimeo, available at https://arxiv.org/
-   abs/2508.12300
+Ashby, G. (2025) 'Halls nobody has to heat', mimeo, available at https://example.org/
+   abs/2411.07300
 
-Acquisti, A., A. Friedman and R. Telang (2006) 'Is there a cost to privacy breaches? An event study',
-   ICIS 2006 Proceedings 94, available at https://aisel.aisnet.org/icis2006/94/
+Carver, A., A. Okafor and R. Tilbury (2006) 'Is there a price for cold soup? A winter study',
+   SOUP 2006 Papers 37, available at https://papers.example.org/soup2006/37/
 
-Angwin, J., A. Nelson and R. Palta (2024) Seeking Reliable Election Information? Don't Trust AI,
-   Proof News, 27 February"""
+Fenwick, J., A. Dunmore and R. Winslow (2024) Looking for a Good Table? Don't Ask the Cook,
+   Ashby News, 8 October"""
 
 ANNEX_PAGE = """Annex
 In 2024, 45 participants had payments cancelled (Smith, 2024)."""
@@ -126,15 +126,15 @@ class ReferenceList(unittest.TestCase):
     def test_reference_list_is_not_claims(self):
         texts = [c.text for c in extract(doc(REFS_PAGE, ANNEX_PAGE))]
         self.assertTrue(any("2031" in t for t in texts), texts)
-        self.assertFalse([t for t in texts if "Telang" in t or "Palta" in t or "Abiri" in t], texts)
+        self.assertFalse([t for t in texts if "Tilbury" in t or "Winslow" in t or "Ashby" in t], texts)
         self.assertTrue(any("45 participants" in t for t in texts), texts)
 
 
 def test_publication_listing_is_not_a_claim():
     from causiva_check.extract import _PUB_ENTRY
-    assert _PUB_ENTRY.search("CRS Report R48941, Combating Robocalls and Robotexts, by Dominique Harrison")
-    assert _PUB_ENTRY.search("CRS In Focus IF13268, Controlling Advanced Artificial Intelligence, by Chris Jaikaran et al.")
-    assert not _PUB_ENTRY.search("The report found that 42% of firms used AI in 2025, by one estimate.")
+    assert _PUB_ENTRY.search("CRS Report R31726, Counting Kitchens and Cooks, by Lena Okafor")
+    assert _PUB_ENTRY.search("CRS In Focus IF50318, Serving Soup in Town Halls, by Carl Marlowe et al.")
+    assert not _PUB_ENTRY.search("The GAO Report on soup says that 42% of halls were open in 2025, by one estimate.")
 
 
 def test_chart_label_beside_a_column_is_not_read_into_it():
@@ -142,29 +142,29 @@ def test_chart_label_beside_a_column_is_not_read_into_it():
     L = lambda a, b: a.ljust(70) + b
     page = "\n".join([
         L("Left column text that is long enough to count as a full line.", "Right column text that is also long enough to be a full line"),
-        L("Second left line that is long enough to count as a full line.", "and the staff total in 2024-25 was 2,974, which is a full line"),
+        L("Second left line that is long enough to count as a full line.", "and the count of cooks in 2031-32 was 3,468, which is a full line"),
         L("Third left line that is also long enough to count as a line.", "Right column carries on with more of its running text here"),
-        " " * 62 + "UKRI",
-        " " * 62 + "£10,023mn",
-        L("Fourth left line that is long enough to count as a full line.", "higher than the prior year's total of 2,576 staff in that year."),
+        " " * 62 + "ABKC",
+        " " * 62 + "£18,640mn",
+        L("Fourth left line that is long enough to count as a full line.", "more than the 3,120 cooks who were counted in the year before."),
     ])
     right = prose_streams(page)[-1]
-    assert "£10,023mn" not in right and "UKRI" not in right
-    assert "running text here higher than" in right
+    assert "£18,640mn" not in right and "ABKC" not in right
+    assert "running text here more than" in right
 
 
 def test_method_note_is_not_a_claim():
     from causiva_check.extract import _claim_sentences
-    out = _claim_sentences("3 Percentages are calculated using rounded figures as presented. 77 7 "
-                           "Numbers may not sum due to rounding. DSIT spent a total of 14.2 billion in 2024-25.", {"refs": False})
-    assert out == ["DSIT spent a total of 14.2 billion in 2024-25."], out
+    out = _claim_sentences("5 Percentages are calculated from the rounded counts above. 64 9 "
+                           "Numbers may not add up because of rounding. Ashby paid a total of 23.6 billion in 2031-32.", {"refs": False})
+    assert out == ["Ashby paid a total of 23.6 billion in 2031-32."], out
 
 
 def test_footnotes_with_an_average_household_are_not_averaged():
     from causiva_check.extract import Claim, find_numbers, meaningful
     from causiva_check.exact import arithmetic
-    text = ("7 Powell and Smalley, IBM, March 21, 2024, https://www.ibm.com/think. 8 Powell and Smalley. 9 This calculation "
-            "assumes 100 MW, operating year-round, and that the average U.S. household consumes 10,566 kWh per year.")
+    text = ("7 Okafor and Tilbury, Ashby News, June 11, 2031, https://www.example.org/ovens. 8 Okafor and Tilbury. 9 The sum "
+            "stands for 250 ovens, lit all day, when the average Ashby kitchen burns 13,480 kWh a year.")
     c = Claim("C1", "number", text, 5, "", meaningful(find_numbers(text)))
     assert arithmetic(c) is None
 
@@ -199,23 +199,23 @@ class ShortSentences(unittest.TestCase):
                                                  "Homeownership in the county grew 12% in 2025", "Rent is $900."])
 
     def test_a_sentence_that_starts_with_a_short_line_keeps_its_figure(self):
-        self.assertEqual(self.texts("Housing demand grew 40%\nover the last five years in the whole county."),
-                         ["Housing demand grew 40% over the last five years in the whole county."])
+        self.assertEqual(self.texts("Housing demand grew 40%\nover the last five summers in the whole county."),
+                         ["Housing demand grew 40% over the last five summers in the whole county."])
 
     def test_a_bullet_split_over_two_boxes_is_one_claim(self):
-        boxes = ["• An estimated 1,400 people worked in the sector, an increase of 51% on", "2024.",
-                 "• Sector revenues increased by 41% to £3.6bn, with revenues among small", "companies almost doubling to £1.2bn.",
+        boxes = ["• An estimated 1,700 cooks worked in the county, a rise of 38% on", "2030.",
+                 "• Kitchen sales climbed by 27% to £5.8bn, with the sales of smaller", "halls now close to £2.1bn.",
                  "• Among shops with fewer than 20 workers, the share rose from", "28% to 43%.",
                  "• The share fell for shops with a yearly rent between $18,000 and", "$27,000, going from 43% to 39%."]
         self.assertEqual(self.texts("", boxes), [
-            "An estimated 1,400 people worked in the sector, an increase of 51% on 2024.",
-            "Sector revenues increased by 41% to £3.6bn, with revenues among small companies almost doubling to £1.2bn.",
+            "An estimated 1,700 cooks worked in the county, a rise of 38% on 2030.",
+            "Kitchen sales climbed by 27% to £5.8bn, with the sales of smaller halls now close to £2.1bn.",
             "Among shops with fewer than 20 workers, the share rose from 28% to 43%.",
             "The share fell for shops with a yearly rent between $18,000 and $27,000, going from 43% to 39%."])
 
     def test_a_label_after_an_open_bullet_is_not_its_last_line(self):
-        boxes = ["• Sector revenues increased by 41% to £3.6bn in the year to March", "2,065 homes", "ABCD", "£10,023mn"]
-        self.assertEqual(self.texts("", boxes), ["Sector revenues increased by 41% to £3.6bn in the year to March"])
+        boxes = ["• Kitchen sales climbed by 27% to £5.8bn in the year to June", "2,065 homes", "ABCD", "£18,640mn"]
+        self.assertEqual(self.texts("", boxes), ["Kitchen sales climbed by 27% to £5.8bn in the year to June"])
 
     def test_a_footnote_is_not_the_end_of_the_sentence_above_it(self):
         boxes = ["The forum sets the standard for yearly maintenance funding as 3% of the value for",
@@ -223,28 +223,28 @@ class ShortSentences(unittest.TestCase):
         self.assertFalse([t for t in self.texts("", boxes) if "for 28 The" in t])
 
     def test_a_sentence_over_lines_with_different_indents_stays_whole(self):
-        page = ("Over the quarter the outcomes of the programme were evaluated by the team and set out below.\n\n"
-                "Suspensions were issued to 30.4%\n             of cases; approximately 194,670 individuals\n"
-                "             over the quarter, or on average 48,667 per month in all of the regions.\n")
-        self.assertIn("Suspensions were issued to 30.4% of cases; approximately 194,670 individuals over the quarter, "
-                      "or on average 48,667 per month in all of the regions.", self.texts(page))
+        page = ("At the end of the season the results of the plan were looked at by the team and set out below.\n\n"
+                "Invitations were handed to 42.7%\n             of guests; roughly 218,340 children\n"
+                "             in the season, or about 54,585 a month in each of the regions.\n")
+        self.assertIn("Invitations were handed to 42.7% of guests; roughly 218,340 children in the season, "
+                      "or about 54,585 a month in each of the regions.", self.texts(page))
 
     def test_the_next_column_between_two_lines_does_not_end_the_sentence(self):
         L = lambda a, b="": (" " * 11 + a).ljust(112) + b
-        page = "\n".join([L("• Demerits were applied to 30.1% of cases;", "penalties, but also the degree to which the rules"),
-                          L("  approximately 192,915 individuals over the", "could be applied inconsistently between regions"),
-                          L("  quarter, or about 48,000 of them per month;", "and between the teams of the same department too."),
-                          L("• Payment suspensions were issued to 30.4%"), L("", "Consequently, the integrity of all the outcomes"),
-                          L("  of cases; approximately 194,670 individuals"), L("", "relies heavily on accurate system design work."),
-                          L("  over the quarter as a whole, by our own count.")])
-        self.assertTrue(any("30.4% of cases; approximately 194,670 individuals over the quarter" in t for t in self.texts(page)),
+        page = "\n".join([L("• Late fees were charged to 41.9% of guests;", "prices, and also how often the cooks of each town"),
+                          L("  roughly 216,480 children over the whole", "had changed the menu without asking the council"),
+                          L("  winter, or about 54,000 of them each month;", "or the teams that run the halls in the same town."),
+                          L("• New meal cards were handed to 42.7%"), L("", "For that reason, the count of meals on the list"),
+                          L("  of guests; roughly 218,340 children"), L("", "depends on how well the halls were counted then."),
+                          L("  over the winter as a whole, by our own count.")])
+        self.assertTrue(any("42.7% of guests; roughly 218,340 children over the winter" in t for t in self.texts(page)),
                         self.texts(page))
 
     def test_labels_rows_and_captions_stay_out(self):
-        for line in ("Figure III-10.", "Billing and Collections - Section 501(r)(6).", "* As of September 30, 2025.",
-                     "City of Springfield (1/1/25-9/30/25).", "Skipped: 21; Total: 675.", "Median home price: $318,240",
-                     "Homes sold 1,240", "Elementary Schools: 274 students", "Total 1,240   1,300", "£10,023mn", "45% women",
-                     "11. ealth are Ser i es"):
+        for line in ("Figure VI-14.", "Soup and Bread - Section 412(b)(3).", "* As of April 30, 2031.",
+                     "City of Springfield (3/1/31-8/31/31).", "Missed: 34; Total: 812.", "Median home price: $318,240",
+                     "Homes sold 1,240", "Elementary Schools: 274 students", "Total 1,240   1,300", "£18,640mn", "45% women",
+                     "14. oups are Bre a ds"):
             self.assertEqual(self.texts(line), [], line)
             self.assertEqual(self.texts("", [line]), [], line)
 

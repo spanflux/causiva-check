@@ -51,12 +51,13 @@ def pdfminer_pages(path, laparams=None):
     return out
 
 
-def pdfminer_blocks(path, laparams=None):
+def pdfminer_blocks(path, laparams=None, pages=None):
     """The text boxes of each page in pdfminer's reading order: a paragraph, a heading or a chart label each.
-    Reading boxes, not lines, keeps side boxes and the columns of magazine layouts apart."""
+    Reading boxes, not lines, keeps side boxes and the columns of magazine layouts apart. pages: only these page numbers."""
     from pdfminer.layout import LTTextBoxHorizontal
     out = []
-    for page in extract_pages(path, laparams=laparams or LAParams(boxes_flow=0.5, line_margin=1.0)):
+    for page in extract_pages(path, page_numbers=[p - 1 for p in pages] if pages else None,
+                              laparams=laparams or LAParams(boxes_flow=0.5, line_margin=1.0)):
         boxes = []
         for b in page:
             if isinstance(b, LTTextBoxHorizontal):
